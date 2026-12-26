@@ -82,34 +82,55 @@ git_binary <- function() {
 output_diff <- function (a_out, b_out, a_label, b_label, context_lines = 1e8) {
     # Write 2 tempfiles, use git to compare
     if (file.exists(git_binary())) {
+        write_binary_output <- function (expr, path) {
+            con <- file(path, open = "wb")
+            on.exit(close(con), add = TRUE)
+            utils::capture.output(expr, file = con)
+        }
+
         # NB: Make sure we use / under windows, since this is what git will do
         a_path <- normalizePath(tempfile(pattern = "a."), winslash = "/", mustWork = FALSE)
-        utils::capture.output(a_out, file = a_path)
         on.exit(unlink(a_path), add = TRUE)
+        write_binary_output(a_out, a_path)
 
         # NB: Make sure we use / under windows, since this is what git will do
         b_path <- normalizePath(tempfile(pattern = "b."), winslash = "/", mustWork = FALSE)
-        utils::capture.output(b_out, file = b_path)
         on.exit(unlink(b_path), add = TRUE)
+        write_binary_output(b_out, b_path)
 
-        out <- suppressWarnings(system2(Sys.which('git'), c(
-            "diff",
-            "--no-index",
-            paste0("--color=", if (output_ansi_color()) "always" else "never"),
-            "--word-diff=plain",
-            "--minimal",
-            # Ignore any user config that would change output format
-            "--no-ext-diff",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            # Lines of context to show around differences
-            paste0("-U", format(context_lines, scientific = FALSE)),
-            a_path,
-            b_path,
-            NULL), input = "", stdout = TRUE, stderr = TRUE))
+        run_git_diff <- function (extra_args, color = if (output_ansi_color()) "always" else "never") {
+            out <- suppressWarnings(system2(Sys.which('git'), c(
+                "-c", "core.autocrlf=false",
+                "-c", "core.safecrlf=false",
+                "diff",
+                "--no-index",
+                paste0("--color=", color),
+                extra_args,
+                "--minimal",
+                # Ignore any user config that would change output format
+                "--no-ext-diff",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                # Lines of context to show around differences
+                paste0("-U", format(context_lines, scientific = FALSE)),
+                a_path,
+                b_path,
+                NULL), input = "", stdout = TRUE, stderr = TRUE))
 
-        # Remove useless git preamble
-        out <- grep("^(\033\\[.*?m)?(index|diff|@@) ", out, value = TRUE, invert = TRUE, perl = TRUE)
+            # Remove useless git preamble
+            grep("^(\033\\[.*?m)?(index|diff|@@) ", out, value = TRUE, invert = TRUE, perl = TRUE)
+        }
+
+        word_diff_args <- c("--word-diff-regex=[^[:space:]]+|[[:space:]]+")
+        out <- run_git_diff(c("--word-diff=plain", word_diff_args))
+        if (length(out) > 0) {
+            # Check structurally via porcelain output whether word-diff emitted any edits;
+            # fall back to unified diff when only blank lines differ.
+            porcelain <- run_git_diff(c("--word-diff=porcelain", word_diff_args), color = "never")
+            if (length(porcelain) <= 2 || !any(grepl("^[+-]", tail(porcelain, -2)))) {
+                out <- run_git_diff(character(0))
+            }
+        }
 
         # Replace temp filenames with the expression cmp was called with
         out <- gsub(gsub("^/*", "a/", a_path), a_label, out, fixed = TRUE)
@@ -120,10 +141,8 @@ output_diff <- function (a_out, b_out, a_label, b_label, context_lines = 1e8) {
             out <- head(out, -1)
         }
 
-        # Duck problems with r-devel-windows-x86_64-new-UL,
-        # stray \r characters that shouldn't be there
-        # See https://github.com/ravingmantis/unittest/issues/3
-        if(.Platform$OS.type == "windows") out <- gsub("\r", "", out)
+        # Render any CR characters visibly rather than letting them overwrite terminal lines
+        out <- gsub("\r", "\\\\r", out)
 
         return(out)
     }

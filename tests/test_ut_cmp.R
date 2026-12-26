@@ -56,7 +56,7 @@ ok_group("ut_cmp_equal", (function () {
         'Numeric: lengths (4, 3) differ',
         '--- do_a_thing(4)',
         '+++ do_a_thing(1 + 2)',
-        '[1] 1 2 3[-4-]',
+        '[1] 1 2 3[- 4-]',
         NULL), "The ---/+++ lines show expressions handed to ut_cmp_equal()")
 
     ok(cmp_lines(ut_cmp_equal(list(c(1, 2, 8), c(2, 3, 2), 10, 11, 12, 13), list(c(1, 2, 3), c(2, 3, 2), 10, 11, 12, 13)),
@@ -89,6 +89,149 @@ ok_group("ut_cmp_equal", (function () {
         "[-'Ouch!' he said,-]{+Ooops!+}",
         'it was an [-iron bar.-]{+accident.+}',
         NULL), "Character vectors get compared one per line")
+
+    ok(cmp_lines(ut_cmp_equal("moo", "moo    "),
+        '1 string mismatch',
+        '--- "moo"',
+        '+++ "moo    "',
+        'moo{+    +}',
+        NULL), "Trailing whitespace differences in strings are highlighted")
+
+    ok(cmp_lines(ut_cmp_equal("    moo", "moo"),
+        '1 string mismatch',
+        '--- "    moo"',
+        '+++ "moo"',
+        '[-    -]moo',
+        NULL), "Leading whitespace differences in strings are highlighted")
+
+    ok(cmp_lines(ut_cmp_equal(c("foo", "moo cow"), c("bar", "moo   cow")),
+        '2 string mismatches',
+        '--- c("foo", "moo cow")',
+        '+++ c("bar", "moo   cow")',
+        '[-foo-]{+bar+}',
+        'moo[- -]{+   +}cow',
+        NULL), "Mixed word and internal whitespace differences are highlighted")
+
+    ok(cmp_lines(ut_cmp_equal(" ", ""),
+        '1 string mismatch',
+        '--- " "',
+        '+++ ""',
+        '[- -]',
+        NULL), "Space vs empty string difference is highlighted")
+
+    ok(cmp_lines(ut_cmp_equal(list(x = "a b"), list(x = "a  b")),
+        'Component "x": 1 string mismatch',
+        '--- list(x = "a b")',
+        '+++ list(x = "a  b")',
+        '$x',
+        '[1] "a[- -]{+  +}b"',
+        NULL), "Whitespace differences inside printed objects are highlighted")
+
+    ok(identical(gsub('\033\\[.*?m', '', ut_cmp_equal(c("a", "b"), c("a", "", "b")), perl = TRUE), c(
+        'Lengths (2, 3) differ (string compare on first 2)',
+        '1 string mismatch',
+        '--- c("a", "b")',
+        '+++ c("a", "", "b")',
+        ' a',
+        '+',
+        ' b')), "Blank line differences fall back to unified diff")
+
+    ok(identical(gsub('\033\\[.*?m', '', ut_cmp_equal(c("a[-b", "c"), c("a[-b", "", "c")), perl = TRUE), c(
+        'Lengths (2, 3) differ (string compare on first 2)',
+        '1 string mismatch',
+        '--- c("a[-b", "c")',
+        '+++ c("a[-b", "", "c")',
+        ' a[-b',
+        '+',
+        ' c')), "Literal [- does not suppress unified diff fallback for blank lines")
+
+    ok(identical(gsub('\033\\[.*?m', '', ut_cmp_equal(c("a{+b", "c"), c("a{+b", "", "c")), perl = TRUE), c(
+        'Lengths (2, 3) differ (string compare on first 2)',
+        '1 string mismatch',
+        '--- c("a{+b", "c")',
+        '+++ c("a{+b", "", "c")',
+        ' a{+b',
+        '+',
+        ' c')), "Literal {+ does not suppress unified diff fallback for blank lines")
+
+    ok(cmp_lines(ut_cmp_equal(list(x = "[-1] a", y = "b"), list(x = "[-1]  a", y = "b")),
+        'Component "x": 1 string mismatch',
+        '--- list(x = "[-1] a", y = "b")',
+        '+++ list(x = "[-1]  a", y = "b")',
+        '$x',
+        '[1] "[-1][- -]{+  +}a"',
+        '',
+        '$y',
+        '[1] "b"',
+        NULL), "Literal [- does not suppress whitespace diff in printed objects")
+
+    ok(cmp_lines(ut_cmp_equal(list(x = "{+1} a", y = "b"), list(x = "{+1}  a", y = "b")),
+        'Component "x": 1 string mismatch',
+        '--- list(x = "{+1} a", y = "b")',
+        '+++ list(x = "{+1}  a", y = "b")',
+        '$x',
+        '[1] "{+1}[- -]{+  +}a"',
+        '',
+        '$y',
+        '[1] "b"',
+        NULL), "Literal {+ does not suppress whitespace diff in printed objects")
+
+    ok(cmp_lines(ut_cmp_equal(list(x = "[-1]", y = "a b"), list(x = "[-1]", y = "a  b")),
+        'Component "y": 1 string mismatch',
+        '--- list(x = "[-1]", y = "a b")',
+        '+++ list(x = "[-1]", y = "a  b")',
+        '$x',
+        '[1] "[-1]"',
+        '',
+        '$y',
+        '[1] "a[- -]{+  +}b"',
+        NULL), "Literal [- in earlier field does not suppress whitespace diff in later field")
+
+    ok(cmp_lines(ut_cmp_equal(list(x = "a b", y = 1), list(x = "a  b", y = 2)),
+        'Component "x": 1 string mismatch',
+        'Component "y": Mean relative difference: 1',
+        '--- list(x = "a b", y = 1)',
+        '+++ list(x = "a  b", y = 2)',
+        '$x',
+        '[1] "a[- -]{+  +}b"',
+        '',
+        '$y',
+        '[1] [-1-]{+2+}',
+        NULL), "Mixed whitespace and value differences in a list are both highlighted")
+
+    ok(cmp_lines(ut_cmp_equal(
+            data.frame(x = c("a b", "c"), y = c(1, 2)),
+            data.frame(x = c("a  b", "c"), y = c(1, 3))),
+        'Component "x": 1 string mismatch',
+        'Component "y": Mean relative difference: 0.5',
+        '--- data.frame(x = c("a b", "c"), y = c(1, 2))',
+        '+++ data.frame(x = c("a  b", "c"), y = c(1, 3))',
+        '[-    -]{+     +}x y',
+        '1 a[- -]{+  +}b 1',
+        '2[-   -]{+    +}c [-2-]{+3+}',
+        NULL), "Mixed whitespace and value differences in a data.frame are both highlighted")
+
+    ok(cmp_lines(ut_cmp_equal("moo", "moo\r"),
+        '1 string mismatch',
+        '--- "moo"',
+        '+++ "moo\\r"',
+        'moo{+\\r+}',
+        NULL), "CR difference is rendered visibly")
+
+    ok(cmp_lines(ut_cmp_equal("moo", "moo\r\n"),
+        '1 string mismatch',
+        '--- "moo"',
+        '+++ "moo\\r\\n"',
+        'moo{+\\r+}',
+        NULL), "CRLF difference is rendered visibly without empty markers")
+
+    ok(cmp_lines(ut_cmp_equal("a\nb", "a\r\nb"),
+        '1 string mismatch',
+        '--- "a\\nb"',
+        '+++ "a\\r\\nb"',
+        'a{+\\r+}',
+        'b',
+        NULL), "Inline CRLF vs LF difference preserves CR visibly")
 
     ok(cmp_lines(ut_cmp_equal(as.environment(list(a=3, b=4)), as.environment(list(a=5, b=4, c=9))),
         'Length mismatch: comparison on first 2 components',
@@ -181,6 +324,12 @@ ok_group("ut_cmp_identical", (function () {
         '+++ 8',
         '[1] [-2-]{+8+}',
         NULL), "A helper function can up deparse_frame to improve output")
+
+    ok(cmp_lines(ut_cmp_identical("moo", "moo    "),
+        '--- "moo"',
+        '+++ "moo    "',
+        'moo{+    +}',
+        NULL), "ut_cmp_identical highlights whitespace differences")
 })())
 
 ok_group("output_diff", (function () {
